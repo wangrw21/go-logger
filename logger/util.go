@@ -12,11 +12,13 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"sync"
 	"time"
 )
 
 var _current = ""
 var _lastUpdate time.Time
+var relativePathMu sync.Mutex
 
 func getfileInfo(flag *_FORMAT, fileName *string, line *int, funcName *string, filebuf *buffer.Buffer) {
 	if *flag&(FORMAT_SHORTFILENAME|FORMAT_LONGFILENAME|FORMAT_RELATIVEFILENAME) != 0 {
@@ -30,14 +32,17 @@ func getfileInfo(flag *_FORMAT, fileName *string, line *int, funcName *string, f
 			}
 			fileName = &short
 		} else if *flag&FORMAT_RELATIVEFILENAME != 0 {
+			relativePathMu.Lock()
 			if time.Since(_lastUpdate) > time.Second || _current == "" {
 				if c, err := os.Getwd(); err == nil {
 					_current = c
 				}
 			}
 			_lastUpdate = time.Now()
-			if _current != "" {
-				if relative, err := filepath.Rel(_current, *fileName); err == nil {
+			current := _current
+			relativePathMu.Unlock()
+			if current != "" {
+				if relative, err := filepath.Rel(current, *fileName); err == nil {
 					fileName = &relative
 				}
 			}

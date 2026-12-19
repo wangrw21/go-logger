@@ -24,7 +24,6 @@ import (
 	"time"
 
 	"github.com/donnie4w/gofer/buffer"
-	. "github.com/donnie4w/gofer/fastio"
 	"github.com/donnie4w/gofer/hashmap"
 )
 
@@ -447,8 +446,7 @@ type Logging struct {
 	callDepth     int                       // the depth of function call
 	stacktrace    LEVELTYPE                 // Log level, e.g., DEBUG, INFO, WARN, ERROR, etc.
 	customHandler func(lc *LogContext) bool // Custom log handler function allowing users to define additional log processing logic.
-	atStart       atomic.Int32
-	atStop        atomic.Int32
+	timerMu       sync.Mutex
 	leveloption   [5]*LevelOption
 	attrFormat    *AttrFormat
 	tmTimer       *time.Timer
@@ -466,6 +464,8 @@ func NewLogger() (log *Logging) {
 // SetConsole sets the flag to determine whether log messages should also be output to the console.
 // This method modifies the _isConsole field of the Logging struct and returns a pointer to the Logging instance for method chaining.
 func (t *Logging) SetConsole(_isConsole bool) *Logging {
+	t._rwLock.Lock()
+	defer t._rwLock.Unlock()
 	t._isConsole = _isConsole
 	return t
 }
@@ -606,36 +606,38 @@ func (t *Logging) Fatalf(format string, v ...any) *Logging {
 }
 
 func (t *Logging) WriteBin(bs []byte) (bakfn string, err error) {
-	if t._isFileWell {
-		var openFileErr error
-		if t._filehandler.mustBackUp(len(bs)) {
-			bakfn, err, openFileErr = t.backUp()
-		}
-		if openFileErr == nil {
-			t._rwLock.RLock()
-			_, err = t._filehandler.write(bs)
-			t._rwLock.RUnlock()
-		}
-	} else {
-		err = errors.New("no log file found")
-	}
+	bakfn, _, err = t.writeFile(bs)
 	return
 }
 func (t *Logging) Write(bs []byte) (n int, err error) {
-	if t._isFileWell {
-		var openFileErr error
-		if t._filehandler.mustBackUp(len(bs)) {
-			_, err, openFileErr = t.backUp()
-		}
-		if openFileErr == nil {
-			t._rwLock.RLock()
-			n, err = t._filehandler.write(bs)
-			t._rwLock.RUnlock()
-		}
-	} else {
-		err = errors.New("no log file found")
-	}
+	_, n, err = t.writeFile(bs)
 	return
+}
+
+func (t *Logging) writeFile(bs []byte) (bakfn string, n int, err error) {
+	for {
+		t._rwLock.RLock()
+		if !t._isFileWell || t._filehandler == nil {
+			t._rwLock.RUnlock()
+			return "", 0, errors.New("no log file found")
+		}
+		filehandler := t._filehandler
+		if !filehandler.mustBackUp(len(bs)) {
+			n, err = filehandler.write(bs)
+			t._rwLock.RUnlock()
+			return
+		}
+		t._rwLock.RUnlock()
+
+		var backupErr, openFileErr error
+		bakfn, backupErr, openFileErr = t.backUp()
+		if openFileErr != nil {
+			return bakfn, 0, openFileErr
+		}
+		if backupErr != nil {
+			return bakfn, 0, backupErr
+		}
+	}
 }
 
 // SetFormat sets the logging format to the specified format type.
@@ -646,6 +648,8 @@ func (t *Logging) Write(bs []byte) (n int, err error) {
 // Returns:
 //   - *Logging: A Logging instance to enable method chaining.
 func (t *Logging) SetFormat(format _FORMAT) *Logging {
+	t._rwLock.Lock()
+	defer t._rwLock.Unlock()
 	t._format = format
 	return t
 }
@@ -658,6 +662,8 @@ func (t *Logging) SetFormat(format _FORMAT) *Logging {
 // Returns:
 //   - *Logging: A Logging instance to enable method chaining.
 func (t *Logging) SetLevel(level LEVELTYPE) *Logging {
+	t._rwLock.Lock()
+	defer t._rwLock.Unlock()
 	t._level = level
 	return t
 }
@@ -672,6 +678,8 @@ func (t *Logging) SetLevel(level LEVELTYPE) *Logging {
 // Returns:
 //   - *Logging: A Logging instance to enable method chaining.
 func (t *Logging) SetFormatter(formatter string) *Logging {
+	t._rwLock.Lock()
+	defer t._rwLock.Unlock()
 	t._formatter = formatter
 	return t
 }
@@ -756,6 +764,8 @@ func (t *Logging) SetRollingByTime(fileDir, fileName string, mode _MODE_TIME) (l
 //
 // Use SetOption() instead.
 func (t *Logging) SetGzipOn(is bool) *Logging {
+	t._rwLock.Lock()
+	defer t._rwLock.Unlock()
 	t._gzip = is
 	if t._filehandler != nil {
 		t._filehandler._gzip = is
@@ -804,7 +814,8 @@ func (t *Logging) getOptionArgs(option *Option) {
 		t._formatter = option.Formatter
 	}
 	if option.AttrFormat != nil {
-		t.attrFormat = option.AttrFormat
+		attrFormat := *option.AttrFormat
+		t.attrFormat = &attrFormat
 	}
 	if option.Format != 0 {
 		t._format = option.Format
@@ -868,13 +879,26 @@ func (t *Logging) backUp() (bakfn string, err, openFileErr error) {
 }
 
 func (t *Logging) println(format *string, _level LEVELTYPE, calldepth int, v ...any) *Logging {
-	if t._level > _level {
+	t._rwLock.RLock()
+	if t._level > _level || t.err != nil {
+		t._rwLock.RUnlock()
 		return t
 	}
-	if t.err != nil {
-		return t
+	isFileWell := t._isFileWell
+	isConsole := t._isConsole
+	logFormat := t._format
+	logFormatter := t._formatter
+	logStacktrace := t.stacktrace
+	customHandler := t.customHandler
+	attrFormat := t.attrFormat
+	callDepth := t.callDepth
+	var levelOption *LevelOption
+	if _level > LEVEL_ALL && _level < LEVEL_OFF {
+		levelOption = cloneLevelOption(t.leveloption[_level-1])
 	}
-	if t.customHandler != nil && !t.customHandler(&LogContext{Level: _level, Args: v}) {
+	t._rwLock.RUnlock()
+
+	if customHandler != nil && !customHandler(&LogContext{Level: _level, Args: v}) {
 		return t
 	}
 	var buf *buffer.Buffer
@@ -884,24 +908,24 @@ func (t *Logging) println(format *string, _level LEVELTYPE, calldepth int, v ...
 		}
 	}()
 	var bs []byte
-	if t.callDepth > 0 {
-		calldepth += t.callDepth
+	if callDepth > 0 {
+		calldepth += callDepth
 	}
 
-	if t._isFileWell {
-		if t._format != FORMAT_NANO {
+	if isFileWell {
+		if logFormat != FORMAT_NANO {
 			if format == nil {
 				bs = fmt.Append([]byte{}, v...)
 			} else {
 				bs = fmt.Appendf([]byte{}, *format, v...)
 			}
-			if ol := t.leveloption[_level-1]; ol != nil {
-				buf = getOutBuffer(bs, _level, ol.Format, k1(calldepth), &ol.Formatter, t.stacktrace, t.attrFormat)
+			if levelOption != nil {
+				buf = getOutBuffer(bs, _level, levelOption.Format, k1(calldepth), &levelOption.Formatter, logStacktrace, attrFormat)
 			} else {
-				buf = getOutBuffer(bs, _level, t._format, k1(calldepth), &t._formatter, t.stacktrace, t.attrFormat)
+				buf = getOutBuffer(bs, _level, logFormat, k1(calldepth), &logFormatter, logStacktrace, attrFormat)
 			}
-			if t.attrFormat != nil && t.attrFormat.SetBodyFmt != nil {
-				bs = t.attrFormat.SetBodyFmt(_level, buf.Bytes())
+			if attrFormat != nil && attrFormat.SetBodyFmt != nil {
+				bs = attrFormat.SetBodyFmt(_level, buf.Bytes())
 			} else {
 				bs = buf.Bytes()
 			}
@@ -912,24 +936,16 @@ func (t *Logging) println(format *string, _level LEVELTYPE, calldepth int, v ...
 				bs = fmt.Appendf([]byte{}, *format+"\n", v...)
 			}
 		}
-		var openFileErr error
-		if t._filehandler.mustBackUp(len(bs)) {
-			_, openFileErr, _ = t.backUp()
-		}
-		if openFileErr == nil {
-			t._rwLock.RLock()
-			t._filehandler.write(bs)
-			t._rwLock.RUnlock()
-		}
+		t.writeFile(bs)
 	}
-	if t._isConsole {
+	if isConsole {
 		if bs != nil {
 			consolewriter(bs, false)
 		} else {
-			if ol := t.leveloption[_level-1]; ol != nil {
-				fprintln(format, ol.Format, _level, t.stacktrace, k1(calldepth), &ol.Formatter, t.attrFormat, v...)
+			if levelOption != nil {
+				fprintln(format, levelOption.Format, _level, logStacktrace, k1(calldepth), &levelOption.Formatter, attrFormat, v...)
 			} else {
-				fprintln(format, t._format, _level, t.stacktrace, k1(calldepth), &t._formatter, t.attrFormat, v...)
+				fprintln(format, logFormat, _level, logStacktrace, k1(calldepth), &logFormatter, attrFormat, v...)
 			}
 		}
 	}
@@ -941,19 +957,29 @@ func SetLevelOption(level LEVELTYPE, option *LevelOption) *Logging {
 }
 
 func (t *Logging) SetLevelOption(level LEVELTYPE, option *LevelOption) *Logging {
+	t._rwLock.Lock()
+	defer t._rwLock.Unlock()
 	if level > LEVEL_ALL && level < LEVEL_OFF {
-		t.leveloption[level-1] = option
+		t.leveloption[level-1] = cloneLevelOption(option)
 	} else if level == LEVEL_ALL {
 		for i := 0; i < len(t.leveloption); i++ {
-			t.leveloption[i] = option
+			t.leveloption[i] = cloneLevelOption(option)
 		}
 	}
 	return t
 }
 
+func cloneLevelOption(option *LevelOption) *LevelOption {
+	if option == nil {
+		return nil
+	}
+	copy := *option
+	return &copy
+}
+
 type fileHandler struct {
 	logger     *Logging
-	fileHandle File
+	writeMu    sync.Mutex
 	_fileDir   string
 	_fileName  string
 	file       *os.File
@@ -979,10 +1005,7 @@ func (t *fileHandler) openFileHandler() (e error) {
 		return
 	}
 	fname := filepath.Join(t._fileDir, t._fileName)
-	if t.file, e = os.OpenFile(fname, os.O_WRONLY|os.O_APPEND|os.O_CREATE, 0666); e == nil {
-		t.fileHandle, e = New(t.file)
-	}
-	if e != nil {
+	if t.file, e = os.OpenFile(fname, os.O_WRONLY|os.O_APPEND|os.O_CREATE, 0666); e != nil {
 		fprintln(nil, default_format, LEVEL_ERROR, 0, 1, nil, nil, e.Error())
 		return
 	}
@@ -1002,16 +1025,18 @@ func (t *fileHandler) addFileSize(size int64) {
 
 func (t *fileHandler) write(bs []byte) (n int, e error) {
 	defer recoverable(&e)
+	t.writeMu.Lock()
+	defer t.writeMu.Unlock()
 	if bs != nil {
-		if n, e = t.fileHandle.Write(bs); e == nil {
+		if n, e = t.file.Write(bs); e == nil {
 			if n > 0 {
 				t.addFileSize(int64(n))
 			}
 			if t._cutmode&_TIMEMODE == _TIMEMODE {
 				t._lastPrint = loctime().Unix()
-				if t._prevPrint > 0 && t._lastPrint-t._prevPrint > 2 && t.logger.tmTimer == nil {
+				if t._prevPrint > 0 && t._lastPrint-t._prevPrint > 2 {
 					t.logger.zeroTimer()
-				} else if t.logger.tmTimer != nil {
+				} else {
 					t.logger.zeroTimerStop()
 				}
 				t._prevPrint = t._lastPrint
@@ -1022,6 +1047,8 @@ func (t *fileHandler) write(bs []byte) (n int, e error) {
 }
 
 func (t *fileHandler) mustBackUp(addsize int) bool {
+	t.writeMu.Lock()
+	defer t.writeMu.Unlock()
 	if t._fileSize == 0 {
 		return false
 	}
@@ -1036,7 +1063,7 @@ func (t *fileHandler) mustBackUp(addsize int) bool {
 				return true
 			}
 		}
-		return t._fileSize > 0 && atomic.LoadInt64(&t._fileSize) >= t._maxSize*int64(t._unit)
+		return t._fileSize > 0 && atomic.LoadInt64(&t._fileSize2) >= t._maxSize*int64(t._unit)
 	}
 	return false
 }
@@ -1069,9 +1096,9 @@ func (t *fileHandler) rename() (bckupfilename string, err error) {
 
 func (t *fileHandler) close() (err error) {
 	defer recoverable(&err)
-	if t.fileHandle != nil {
-		err = t.fileHandle.Close()
-	} else if t.file != nil {
+	t.writeMu.Lock()
+	defer t.writeMu.Unlock()
+	if t.file != nil {
 		err = t.file.Close()
 	}
 	return
@@ -1463,27 +1490,29 @@ func itoa(i int, wid int) []byte {
 }
 
 func (t *Logging) zeroTimerStop() {
-	if t.atStop.CompareAndSwap(0, 1) {
-		defer t.atStop.Store(0)
-		if t.tmTimer != nil {
-			t.tmTimer.Stop()
-			t.tmTimer = nil
-		}
+	t.timerMu.Lock()
+	defer t.timerMu.Unlock()
+	if t.tmTimer != nil {
+		t.tmTimer.Stop()
+		t.tmTimer = nil
 	}
 }
 
 func (t *Logging) zeroTimer() {
-	if t.atStart.CompareAndSwap(0, 1) {
-		defer t.atStart.Store(0)
-		if t.tmTimer == nil {
-			t.tmTimer = time.AfterFunc(timeUntilNextWholeHour(), t.zeroCheck)
-		}
+	t.timerMu.Lock()
+	defer t.timerMu.Unlock()
+	if t.tmTimer == nil {
+		t.tmTimer = time.AfterFunc(timeUntilNextWholeHour(), t.zeroCheck)
 	}
 }
 
 func (t *Logging) zeroCheck() {
 	defer recoverable(nil)
-	if t._filehandler.mustBackUp(0) {
+	t._rwLock.RLock()
+	filehandler := t._filehandler
+	shouldBackUp := filehandler != nil && filehandler.mustBackUp(0)
+	t._rwLock.RUnlock()
+	if shouldBackUp {
 		t.backUp()
 	}
 	t.zeroTimer()
