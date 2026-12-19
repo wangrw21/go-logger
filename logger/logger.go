@@ -23,8 +23,7 @@ import (
 	"sync/atomic"
 	"time"
 
-	"github.com/donnie4w/gofer/buffer"
-	"github.com/donnie4w/gofer/hashmap"
+	"github.com/wangrw21/go-logger/gofer"
 )
 
 type LEVELTYPE int8
@@ -901,7 +900,7 @@ func (t *Logging) println(format *string, _level LEVELTYPE, calldepth int, v ...
 	if customHandler != nil && !customHandler(&LogContext{Level: _level, Args: v}) {
 		return t
 	}
-	var buf *buffer.Buffer
+	var buf *gofer.Buffer
 	defer func() {
 		if buf != nil {
 			buf.Free()
@@ -1256,7 +1255,7 @@ func k1(calldepth int) int {
 	return calldepth + 1
 }
 
-func getOutBuffer(s []byte, level LEVELTYPE, format _FORMAT, calldepth int, formatter *string, stacktrace LEVELTYPE, attrFormat *AttrFormat) *buffer.Buffer {
+func getOutBuffer(s []byte, level LEVELTYPE, format _FORMAT, calldepth int, formatter *string, stacktrace LEVELTYPE, attrFormat *AttrFormat) *gofer.Buffer {
 	return output(format, k1(calldepth), s, level, formatter, stacktrace, attrFormat)
 }
 
@@ -1349,9 +1348,9 @@ func lgzip(gzfile, gzname, srcfile string) (err error) {
 	return
 }
 
-var m = hashmap.NewLimitHashMap[uintptr, runtime.Frame](1 << 13)
+var m = gofer.NewLimitHashMap[uintptr, runtime.Frame](1 << 13)
 
-func output(flag _FORMAT, calldepth int, s []byte, level LEVELTYPE, formatter *string, stacktrace LEVELTYPE, attrFormat *AttrFormat) (buf *buffer.Buffer) {
+func output(flag _FORMAT, calldepth int, s []byte, level LEVELTYPE, formatter *string, stacktrace LEVELTYPE, attrFormat *AttrFormat) (buf *gofer.Buffer) {
 	var callstack *callStack
 	if flag&(FORMAT_SHORTFILENAME|FORMAT_LONGFILENAME|FORMAT_RELATIVEFILENAME) != 0 {
 		callstack = collectCallStack(k1(calldepth), flag&FORMAT_FUNC != 0, callstack, stacktrace > LEVEL_ALL && stacktrace <= level)
@@ -1359,16 +1358,16 @@ func output(flag _FORMAT, calldepth int, s []byte, level LEVELTYPE, formatter *s
 	return formatmsg(s, loctime(), callstack, flag, level, formatter, attrFormat)
 }
 
-func formatmsg(msg []byte, t time.Time, callstack *callStack, flag _FORMAT, level LEVELTYPE, formatter *string, attrFormat *AttrFormat) (buf *buffer.Buffer) {
-	buf = buffer.NewBufferByPool()
-	var levelbuf, timebuf, filebuf *buffer.Buffer
+func formatmsg(msg []byte, t time.Time, callstack *callStack, flag _FORMAT, level LEVELTYPE, formatter *string, attrFormat *AttrFormat) (buf *gofer.Buffer) {
+	buf = gofer.NewBufferByPool()
+	var levelbuf, timebuf, filebuf *gofer.Buffer
 	is_default_formatter := formatter == nil || *formatter == ""
 	if is_default_formatter {
 		levelbuf, timebuf, filebuf = buf, buf, buf
 	} else {
-		levelbuf = buffer.NewBufferWithCapacity(7)
-		timebuf = buffer.NewBufferWithCapacity(20)
-		filebuf = buffer.NewBuffer()
+		levelbuf = gofer.NewBufferWithCapacity(7)
+		timebuf = gofer.NewBufferWithCapacity(20)
+		filebuf = gofer.NewBuffer()
 	}
 	if flag&FORMAT_LEVELFLAG != 0 {
 		if attrFormat != nil && attrFormat.SetLevelFmt != nil {
@@ -1434,7 +1433,7 @@ func formatmsg(msg []byte, t time.Time, callstack *callStack, flag _FORMAT, leve
 	return
 }
 
-func parseAndFormatLog(formatStr *string, buf, levelbuf, timebuf, filebuf *buffer.Buffer, msg []byte) {
+func parseAndFormatLog(formatStr *string, buf, levelbuf, timebuf, filebuf *gofer.Buffer, msg []byte) {
 	if formatStr == nil || *formatStr == "" {
 		buf.Write(msg)
 		return

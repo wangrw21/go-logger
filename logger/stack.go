@@ -8,8 +8,7 @@
 package logger
 
 import (
-	"github.com/donnie4w/gofer/buffer"
-	pool "github.com/donnie4w/gofer/pool/buffer"
+	"github.com/wangrw21/go-logger/gofer"
 	"runtime"
 )
 
@@ -23,7 +22,7 @@ func (c *callStack) reset() {
 	}
 }
 
-var callStackPool = pool.NewPool[callStack](func() *callStack {
+var callStackPool = gofer.NewPool[callStack](func() *callStack {
 	return &callStack{stack: make([]*callerInfo, 0)}
 }, func(c *callStack) {
 	c.reset()
@@ -39,7 +38,7 @@ func (c *callerInfo) reset() {
 	c.FileName, c.FuncName = "", ""
 }
 
-var callerInfoPool = pool.NewPool[callerInfo](func() *callerInfo {
+var callerInfoPool = gofer.NewPool[callerInfo](func() *callerInfo {
 	return &callerInfo{}
 }, func(c *callerInfo) {
 	c.reset()
@@ -57,7 +56,7 @@ func (cs *callStack) PushWithFunc(fileName string, line int, funcName string) {
 	cs.stack = append(cs.stack, ci)
 }
 
-func (cs *callStack) Pop(flag _FORMAT, fileBuffer *buffer.Buffer) {
+func (cs *callStack) Pop(flag _FORMAT, fileBuffer *gofer.Buffer) {
 	for i, ci := range cs.stack {
 		getfileInfo(&flag, &ci.FileName, &ci.Line, &ci.FuncName, fileBuffer)
 		if i < len(cs.stack)-1 {

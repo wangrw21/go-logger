@@ -8,7 +8,7 @@
 package logger
 
 import (
-	"github.com/donnie4w/gofer/buffer"
+	"github.com/wangrw21/go-logger/gofer"
 	"os"
 	"path/filepath"
 	"strings"
@@ -20,7 +20,7 @@ var _current = ""
 var _lastUpdate time.Time
 var relativePathMu sync.Mutex
 
-func getfileInfo(flag *_FORMAT, fileName *string, line *int, funcName *string, filebuf *buffer.Buffer) {
+func getfileInfo(flag *_FORMAT, fileName *string, line *int, funcName *string, filebuf *gofer.Buffer) {
 	if *flag&(FORMAT_SHORTFILENAME|FORMAT_LONGFILENAME|FORMAT_RELATIVEFILENAME) != 0 {
 		if *flag&FORMAT_SHORTFILENAME != 0 {
 			short := *fileName
