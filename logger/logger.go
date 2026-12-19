@@ -15,9 +15,11 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"reflect"
 	"regexp"
 	"runtime"
 	"sort"
+	"strconv"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -397,11 +399,85 @@ func println(format *string, level LEVELTYPE, calldepth int, v ...any) *Logging 
 func fprintln(format *string, _format _FORMAT, level, stacktrace LEVELTYPE, calldepth int, formatter *string, attrFormat *AttrFormat, v ...any) {
 	var bs []byte
 	if format == nil {
-		bs = fmt.Append([]byte{}, v...)
+		bs = appendArgs(nil, v...)
 	} else {
 		bs = fmt.Appendf([]byte{}, *format, v...)
 	}
 	consolewrite(bs, level, stacktrace, _format, k1(calldepth), formatter, attrFormat)
+}
+
+func appendArgs(dst []byte, args ...any) []byte {
+	if len(args) == 0 {
+		return dst
+	}
+	if dst == nil {
+		capacity := len(args) * 8
+		if capacity < 32 {
+			capacity = 32
+		}
+		if first, ok := args[0].(string); ok && len(first) > capacity {
+			capacity = len(first)
+		}
+		dst = make([]byte, 0, capacity)
+	}
+	for i, arg := range args {
+		if i > 0 {
+			dst = append(dst, ' ')
+		}
+		switch value := arg.(type) {
+		case string:
+			dst = append(dst, value...)
+		case bool:
+			dst = strconv.AppendBool(dst, value)
+		case int:
+			dst = strconv.AppendInt(dst, int64(value), 10)
+		case int8:
+			dst = strconv.AppendInt(dst, int64(value), 10)
+		case int16:
+			dst = strconv.AppendInt(dst, int64(value), 10)
+		case int32:
+			dst = strconv.AppendInt(dst, int64(value), 10)
+		case int64:
+			dst = strconv.AppendInt(dst, value, 10)
+		case uint:
+			dst = strconv.AppendUint(dst, uint64(value), 10)
+		case uint8:
+			dst = strconv.AppendUint(dst, uint64(value), 10)
+		case uint16:
+			dst = strconv.AppendUint(dst, uint64(value), 10)
+		case uint32:
+			dst = strconv.AppendUint(dst, uint64(value), 10)
+		case uint64:
+			dst = strconv.AppendUint(dst, value, 10)
+		case uintptr:
+			dst = strconv.AppendUint(dst, uint64(value), 10)
+		case float32:
+			dst = strconv.AppendFloat(dst, float64(value), 'g', -1, 32)
+		case float64:
+			dst = strconv.AppendFloat(dst, value, 'g', -1, 64)
+		case error:
+			if isNilError(value) {
+				dst = fmt.Append(dst, arg)
+			} else if _, ok := arg.(fmt.Formatter); ok {
+				dst = fmt.Append(dst, arg)
+			} else {
+				dst = append(dst, value.Error()...)
+			}
+		default:
+			dst = fmt.Append(dst, arg)
+		}
+	}
+	return dst
+}
+
+func isNilError(err error) bool {
+	value := reflect.ValueOf(err)
+	switch value.Kind() {
+	case reflect.Chan, reflect.Func, reflect.Interface, reflect.Map, reflect.Pointer, reflect.Slice:
+		return value.IsNil()
+	default:
+		return false
+	}
 }
 
 func getlevelname(level LEVELTYPE) (levelname []byte) {
@@ -911,40 +987,38 @@ func (t *Logging) println(format *string, _level LEVELTYPE, calldepth int, v ...
 		calldepth += callDepth
 	}
 
+	if format == nil {
+		bs = appendArgs(nil, v...)
+	} else {
+		bs = fmt.Appendf([]byte{}, *format, v...)
+	}
+
+	fileOutput := bs
 	if isFileWell {
 		if logFormat != FORMAT_NANO {
-			if format == nil {
-				bs = fmt.Append([]byte{}, v...)
-			} else {
-				bs = fmt.Appendf([]byte{}, *format, v...)
-			}
 			if levelOption != nil {
-				buf = getOutBuffer(bs, _level, levelOption.Format, k1(calldepth), &levelOption.Formatter, logStacktrace, attrFormat)
+				buf = getOutBuffer(fileOutput, _level, levelOption.Format, k1(calldepth), &levelOption.Formatter, logStacktrace, attrFormat)
 			} else {
-				buf = getOutBuffer(bs, _level, logFormat, k1(calldepth), &logFormatter, logStacktrace, attrFormat)
+				buf = getOutBuffer(fileOutput, _level, logFormat, k1(calldepth), &logFormatter, logStacktrace, attrFormat)
 			}
 			if attrFormat != nil && attrFormat.SetBodyFmt != nil {
-				bs = attrFormat.SetBodyFmt(_level, buf.Bytes())
+				fileOutput = attrFormat.SetBodyFmt(_level, buf.Bytes())
 			} else {
-				bs = buf.Bytes()
+				fileOutput = buf.Bytes()
 			}
 		} else {
-			if format == nil {
-				bs = fmt.Appendln([]byte{}, v...)
-			} else {
-				bs = fmt.Appendf([]byte{}, *format+"\n", v...)
-			}
+			fileOutput = append(fileOutput, '\n')
 		}
-		t.writeFile(bs)
+		t.writeFile(fileOutput)
 	}
 	if isConsole {
-		if bs != nil {
-			consolewriter(bs, false)
+		if isFileWell {
+			consolewriter(fileOutput, false)
 		} else {
 			if levelOption != nil {
-				fprintln(format, levelOption.Format, _level, logStacktrace, k1(calldepth), &levelOption.Formatter, attrFormat, v...)
+				consolewrite(bs, _level, logStacktrace, levelOption.Format, k1(calldepth), &levelOption.Formatter, attrFormat)
 			} else {
-				fprintln(format, logFormat, _level, logStacktrace, k1(calldepth), &logFormatter, attrFormat, v...)
+				consolewrite(bs, _level, logStacktrace, logFormat, k1(calldepth), &logFormatter, attrFormat)
 			}
 		}
 	}

@@ -28,6 +28,12 @@
 
 ------------
 
+### 非格式化日志参数
+
+`Info`、`Warn`、`Debug`、`Error`、`Fatal` 等可变参数接口会在各参数之间统一插入一个空格，单个参数保持原样。例如 `logger.Info("uid", 10001, "method", "GET")` 输出 `uid 10001 method GET`。格式化接口（如 `Infof`）和原始字节写入接口不受影响。
+
+------------
+
 ### 一. 设置日志打印格式 (`SetFormat`)
 
 ##### 如： SetFormat(FORMAT_LEVELFLAG | FORMAT_SHORTFILENAME | FORMAT_DATE | FORMAT_TIME)

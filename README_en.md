@@ -28,6 +28,12 @@
 
 ------------
 
+### Non-formatted log arguments
+
+Variadic methods such as `Info`, `Warn`, `Debug`, `Error`, and `Fatal` now insert one space between arguments while leaving a single argument unchanged. For example, `logger.Info("uid", 10001, "method", "GET")` outputs `uid 10001 method GET`. Formatted methods such as `Infof` and raw byte-writing methods are unchanged.
+
+------------
+
 ### 1. Setting Log Output Format (`SetFormat`)
 
 ##### Example: SetFormat(FORMAT_LEVELFLAG | FORMAT_SHORTFILENAME | FORMAT_DATE | FORMAT_TIME)

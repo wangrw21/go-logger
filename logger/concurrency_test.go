@@ -100,6 +100,11 @@ func TestConcurrentSetOptionAndLogging(t *testing.T) {
 		}
 	}()
 	wg.Wait()
+	if log._filehandler != nil {
+		if err := log._filehandler.close(); err != nil {
+			t.Fatal(err)
+		}
+	}
 }
 
 func TestConcurrentTimerManagement(t *testing.T) {
