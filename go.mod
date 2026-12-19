@@ -1,6 +1,6 @@
-module github.com/donnie4w/go-logger
+module github.com/wangrw21/go-logger
 
-go 1.22.4
+go 1.27
 
 require github.com/donnie4w/gofer v0.1.8
 

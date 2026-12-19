@@ -1,4 +1,4 @@
-## go-logger 高性能golang日志库 [[English]](https://github.com/donnie4w/go-logger/blob/master/README_en.md)
+## go-logger 高性能golang日志库 [[English]](https://github.com/wangrw21/go-logger/blob/master/README_en.md)
 
 ------------
 

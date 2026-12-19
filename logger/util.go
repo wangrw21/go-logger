@@ -3,7 +3,7 @@
 // Use of t source code is governed by a BSD-style
 // license that can be found in the LICENSE file.
 //
-// github.com/donnie4w/go-logger
+// github.com/wangrw21/go-logger
 
 package logger
 

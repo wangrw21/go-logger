@@ -1,7 +1,7 @@
 package bench
 
 import (
-	"github.com/donnie4w/go-logger/logger"
+	"github.com/wangrw21/go-logger/logger"
 	"log/slog"
 	"os"
 	"path/filepath"

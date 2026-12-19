@@ -2,7 +2,7 @@ package test
 
 import (
 	"fmt"
-	"github.com/donnie4w/go-logger/logger"
+	"github.com/wangrw21/go-logger/logger"
 	"testing"
 )
 

@@ -1,4 +1,4 @@
-## go-logger: A high-performance logging library for Golang [[中文]](https://github.com/donnie4w/go-logger/blob/master/README.md)
+## go-logger: A high-performance logging library for Golang [[中文]](https://github.com/wangrw21/go-logger/blob/master/README.md)
 
 ------------
 
