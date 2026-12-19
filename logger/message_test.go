@@ -58,6 +58,38 @@ func TestAppendArgs(t *testing.T) {
 	}
 }
 
+type countingError struct {
+	calls *int
+}
+
+func (e countingError) Error() string {
+	*e.calls++
+	return "counted"
+}
+
+func TestAppendArgsErrorCalledOnce(t *testing.T) {
+	calls := 0
+	got := string(appendArgs(nil, countingError{calls: &calls}))
+	if got != "counted" {
+		t.Fatalf("appendArgs() = %q, want %q", got, "counted")
+	}
+	if calls != 1 {
+		t.Fatalf("Error() called %d times, want 1", calls)
+	}
+}
+
+func TestAppendArgsLongMessageSingleAllocation(t *testing.T) {
+	args := longAppendArgs()
+	if got, want := string(appendArgs(nil, args...)), fmt.Sprint(args...); got != want {
+		t.Fatalf("appendArgs() = %q, want %q", got, want)
+	}
+	if allocs := testing.AllocsPerRun(100, func() {
+		_ = appendArgs(nil, args...)
+	}); allocs > 1 {
+		t.Fatalf("appendArgs() allocated %.2f times per call, want at most 1", allocs)
+	}
+}
+
 type testStringer string
 
 func (s testStringer) String() string { return string(s) }
@@ -261,7 +293,7 @@ func captureStdout(t *testing.T, fn func()) []byte {
 }
 
 func BenchmarkAppendArgs(b *testing.B) {
-	args := []any{"定时任务回调", "uid", int64(10001), "method", "GET", "err", errors.New("boom")}
+	args := longAppendArgs()
 	b.ReportAllocs()
 	for i := 0; i < b.N; i++ {
 		_ = appendArgs(nil, args...)
@@ -269,9 +301,18 @@ func BenchmarkAppendArgs(b *testing.B) {
 }
 
 func BenchmarkFmtAppendLegacy(b *testing.B) {
-	args := []any{"定时任务回调", "uid", int64(10001), "method", "GET", "err", errors.New("boom")}
+	args := longAppendArgs()
 	b.ReportAllocs()
 	for i := 0; i < b.N; i++ {
 		_ = fmt.Append([]byte{}, args...)
+	}
+}
+
+func longAppendArgs() []any {
+	return []any{
+		"定时任务回调", "uid", int64(10001), "method", "GET",
+		"url", "http://api.ymiot.net/api/park/getservertime",
+		"result", `{"resultcode":1,"dateTime":"2026-12-19 10:29:12"}`,
+		"err", errors.New("dial tcp 192.168.2.160:8000: connectex: No connection could be made"),
 	}
 }

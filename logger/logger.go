@@ -411,12 +411,9 @@ func appendArgs(dst []byte, args ...any) []byte {
 		return dst
 	}
 	if dst == nil {
-		capacity := len(args) * 8
-		if capacity < 32 {
-			capacity = 32
-		}
-		if first, ok := args[0].(string); ok && len(first) > capacity {
-			capacity = len(first)
+		capacity := len(args) - 1
+		for _, arg := range args {
+			capacity += estimateArgLen(arg)
 		}
 		dst = make([]byte, 0, capacity)
 	}
@@ -468,6 +465,77 @@ func appendArgs(dst []byte, args ...any) []byte {
 		}
 	}
 	return dst
+}
+
+func estimateArgLen(arg any) int {
+	switch value := arg.(type) {
+	case string:
+		return len(value)
+	case bool:
+		if value {
+			return len("true")
+		}
+		return len("false")
+	case int:
+		return estimateIntLen(int64(value))
+	case int8:
+		return estimateIntLen(int64(value))
+	case int16:
+		return estimateIntLen(int64(value))
+	case int32:
+		return estimateIntLen(int64(value))
+	case int64:
+		return estimateIntLen(value)
+	case uint:
+		return estimateUintLen(uint64(value))
+	case uint8:
+		return estimateUintLen(uint64(value))
+	case uint16:
+		return estimateUintLen(uint64(value))
+	case uint32:
+		return estimateUintLen(uint64(value))
+	case uint64:
+		return estimateUintLen(value)
+	case uintptr:
+		return estimateUintLen(uint64(value))
+	case float32:
+		return estimateFloatLen(float64(value), 32)
+	case float64:
+		return estimateFloatLen(value, 64)
+	case nil:
+		return len("<nil>")
+	case error:
+		if isNilError(value) {
+			return len("<nil>")
+		}
+		return 96
+	default:
+		return 32
+	}
+}
+
+func estimateIntLen(value int64) int {
+	signLength := 0
+	magnitude := uint64(value)
+	if value < 0 {
+		signLength = 1
+		magnitude = uint64(-(value + 1)) + 1
+	}
+	return signLength + estimateUintLen(magnitude)
+}
+
+func estimateUintLen(value uint64) int {
+	length := 1
+	for value >= 10 {
+		value /= 10
+		length++
+	}
+	return length
+}
+
+func estimateFloatLen(value float64, bitSize int) int {
+	var buffer [32]byte
+	return len(strconv.AppendFloat(buffer[:0], value, 'g', -1, bitSize))
 }
 
 func isNilError(err error) bool {
